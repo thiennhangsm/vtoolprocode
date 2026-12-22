@@ -61,6 +61,7 @@ jobs:
           for marker in \
             "thaigsmpro.com" \
             "vtoolpro.com" \
+            "auto-dns-hacmac" \
             "vtk_ca23dae4" \
             "checksna12hide.php" \
             "notify_telegram.php" \
