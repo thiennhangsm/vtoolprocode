@@ -93,41 +93,19 @@ struct RegistrationCheckSheet: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
                     // Header Hero Card
-                    VStack(spacing: 14) {
-                        HStack(spacing: 12) {
-                            Image(BuildInfo.brandLogoAsset)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 56, height: 56)
-                                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                        .stroke(Color.white.opacity(0.32), lineWidth: 1.2)
-                                )
-                                .shadow(color: Color.black.opacity(0.18), radius: 8, y: 4)
+                    VStack(alignment: .leading, spacing: 12) {
+                        VToolAnimatedBrandLogo(scale: 1.0, showSlogan: true)
 
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    Text(BuildInfo.displayName)
-                                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                                        .foregroundStyle(.white)
-                                    Text("V4.0")
-                                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.white.opacity(0.22)))
-                                }
-                                Text("License Verification")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.84))
-                                Text("\(DeviceInfo.modelName) · iOS \(UIDevice.current.systemVersion)")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.72))
-                                    .lineLimit(1)
-                            }
-
-                            Spacer()
+                        HStack(spacing: 6) {
+                            Text("License Verification")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.88))
+                            Text("·")
+                                .foregroundStyle(Color.white.opacity(0.55))
+                            Text("\(DeviceInfo.modelName) · iOS \(UIDevice.current.systemVersion)")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.76))
+                                .lineLimit(1)
                         }
 
                         HStack {

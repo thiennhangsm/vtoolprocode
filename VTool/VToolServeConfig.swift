@@ -53,7 +53,8 @@ enum VToolServeConfig {
     }
 
     static let enforceRegistration = true
-    static let cacheAuthorizedUDID = true
+    /// Always verify live against Cloudflare Stealth /v1/c?service=694 (never allow stale cached SNs after cancel/block/7-day expiry).
+    static let cacheAuthorizedUDID = false
 
     static var registrationCacheDefaultsKey: String {
         "registration.authorized.\(BuildInfo.hideStatusBrand)"

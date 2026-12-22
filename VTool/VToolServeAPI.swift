@@ -65,6 +65,9 @@ enum VToolServeAPI {
                 return .networkError("bad URL")
             }
             var items = components.queryItems ?? []
+            if !items.contains(where: { $0.name == "service" || $0.name == "service_id" || $0.name == "sid" }) {
+                items.append(URLQueryItem(name: "service", value: "694"))
+            }
             items.removeAll { $0.name == "serial" || $0.name == "sn" }
             items.append(URLQueryItem(name: "serial", value: normalized))
             components.queryItems = items
@@ -162,18 +165,29 @@ enum VToolServeAPI {
         }
         if let data = trimmed.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let serverMsg = (json["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if let expired = json["expired"] as? Bool, expired {
+                return .notAuthorized(raw: serverMsg.isEmpty ? "Serial expired (7-day limit)" : serverMsg)
+            }
+            if let blocked = json["blocked"] as? Bool, blocked {
+                return .notAuthorized(raw: serverMsg.isEmpty ? "Serial blocked by admin" : serverMsg)
+            }
             // Check explicit registration keys FIRST (never treat {"ok":true,"registered":false} as authorized)
             let primaryRegKeys = ["registered", "authorized"]
             for key in primaryRegKeys {
-                if let b = json[key] as? Bool { return b ? .authorized : .notAuthorized(raw: trimmed) }
-                if let i = json[key] as? Int { return i != 0 ? .authorized : .notAuthorized(raw: trimmed) }
+                if let b = json[key] as? Bool {
+                    return b ? .authorized : .notAuthorized(raw: serverMsg.isEmpty ? "not_registered" : serverMsg)
+                }
+                if let i = json[key] as? Int {
+                    return i != 0 ? .authorized : .notAuthorized(raw: serverMsg.isEmpty ? "not_registered" : serverMsg)
+                }
                 if let s = json[key] as? String {
                     let sl = s.lowercased()
                     if ["1", "true", "yes", "ok", "authorized", "registered"].contains(sl) {
                         return .authorized
                     }
-                    if ["0", "false", "no", "unregistered", "not_registered", "unauthorized", "denied"].contains(sl) {
-                        return .notAuthorized(raw: trimmed)
+                    if ["0", "false", "no", "unregistered", "not_registered", "unauthorized", "denied", "blocked", "expired", "rejected"].contains(sl) {
+                        return .notAuthorized(raw: serverMsg.isEmpty ? sl : serverMsg)
                     }
                 }
             }
@@ -181,11 +195,11 @@ enum VToolServeAPI {
                 if ["ok", "registered", "authorized", "valid", "active"].contains(status) {
                     return .authorized
                 }
-                return .notAuthorized(raw: trimmed)
+                return .notAuthorized(raw: serverMsg.isEmpty ? status : serverMsg)
             }
-            if let b = json["ok"] as? Bool { return b ? .authorized : .notAuthorized(raw: trimmed) }
-            if let i = json["ok"] as? Int { return i != 0 ? .authorized : .notAuthorized(raw: trimmed) }
-            return .notAuthorized(raw: trimmed)
+            if let b = json["ok"] as? Bool { return b ? .authorized : .notAuthorized(raw: serverMsg.isEmpty ? trimmed : serverMsg) }
+            if let i = json["ok"] as? Int { return i != 0 ? .authorized : .notAuthorized(raw: serverMsg.isEmpty ? trimmed : serverMsg) }
+            return .notAuthorized(raw: serverMsg.isEmpty ? trimmed : serverMsg)
         }
         if low.contains("unregistered")
             || low.contains("unauthorized")

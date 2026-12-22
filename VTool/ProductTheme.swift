@@ -424,3 +424,192 @@ extension View {
         modifier(BrandLogoChrome(size: size, cornerRadius: cornerRadius))
     }
 }
+
+/// Slanted parallelogram shape matching `logo/vtool.svg` chamfered dash & PRO tag.
+struct VToolChamferShape: Shape {
+    var slant: CGFloat = 5
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let s = min(slant, rect.width * 0.25)
+        p.move(to: CGPoint(x: s, y: 0))
+        p.addLine(to: CGPoint(x: rect.width, y: 0))
+        p.addLine(to: CGPoint(x: rect.width - s, y: rect.height))
+        p.addLine(to: CGPoint(x: 0, y: rect.height))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Native 60fps SwiftUI reproduction of `logo/vtool.svg`:
+/// Winged-V emblem (pulsing orange/cyan aura + breathing + sheen),
+/// kinetic shimmer `-Tool`, chamfered cyan-blue `PRO` tag, flowing energy bar + orb, and `PRO SOFTWARE SUITE`.
+struct VToolAnimatedBrandLogo: View {
+    var scale: CGFloat = 1.0
+    var showSlogan: Bool = true
+
+    @State private var breathing = false
+    @State private var sheenSweep = false
+    @State private var orbRight = false
+    @State private var barPhase = false
+
+    var body: some View {
+        let iconSize: CGFloat = 46 * scale
+        let barWidth: CGFloat = 126 * scale
+
+        HStack(alignment: .center, spacing: 4 * scale) {
+            // 1. Winged-V Emblem with pulsing radial aura + breathing + diagonal sheen
+            ZStack {
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            gradient: Gradient(stops: [
+                                .init(color: Color(hex: 0xFF5E1A).opacity(breathing ? 0.56 : 0.30), location: 0.0),
+                                .init(color: Color(hex: 0x06B6D4).opacity(breathing ? 0.28 : 0.14), location: 0.55),
+                                .init(color: Color(hex: 0x06B6D4).opacity(0.0), location: 1.0)
+                            ]),
+                            center: .center,
+                            startRadius: 2,
+                            endRadius: iconSize * 0.64
+                        )
+                    )
+                    .frame(width: iconSize * 1.18, height: iconSize * 1.08)
+                    .scaleEffect(breathing ? 1.08 : 0.94)
+
+                Image("BrandWingedV")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: iconSize, height: iconSize)
+                    .overlay(
+                        LinearGradient(
+                            colors: [.clear, .white.opacity(0.55), .clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(width: iconSize * 0.42, height: iconSize * 1.4)
+                        .rotationEffect(.degrees(20))
+                        .offset(x: sheenSweep ? iconSize * 0.95 : -iconSize * 0.95)
+                        .mask(
+                            Image("BrandWingedV")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: iconSize, height: iconSize)
+                        )
+                    )
+                    .shadow(color: Color(hex: 0x020617).opacity(0.45), radius: 3, y: 1.5)
+                    .scaleEffect(breathing ? 1.04 : 1.0)
+                    .offset(y: breathing ? -1.2 * scale : 0)
+            }
+            .frame(width: iconSize * 1.04, height: iconSize * 1.04)
+
+            // 2. Right block: -Tool [PRO], flowing kinetic bar, PRO SOFTWARE SUITE
+            VStack(alignment: .leading, spacing: 3.5 * scale) {
+                HStack(alignment: .center, spacing: 4 * scale) {
+                    // Slanted connector dash (orange -> cyan)
+                    VToolChamferShape(slant: 2 * scale)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(hex: 0xF97316), Color(hex: 0x22D3EE)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: 9 * scale, height: 3.8 * scale)
+                        .offset(y: 1 * scale)
+
+                    // Italic bold "Tool" with shimmering silver-cyan gradient
+                    Text("Tool")
+                        .font(.system(size: 24 * scale, weight: .black, design: .rounded))
+                        .italic()
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: barPhase
+                                    ? [Color(hex: 0xBAE6FD), .white, Color(hex: 0xE2E8F0)]
+                                    : [.white, Color(hex: 0xBAE6FD), .white],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .shadow(color: Color(hex: 0x020617).opacity(0.45), radius: 2, y: 1)
+
+                    // Chamfered electric cyan-to-blue PRO badge
+                    ZStack {
+                        VToolChamferShape(slant: 4.5 * scale)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(hex: 0x22D3EE), Color(hex: 0x0EA5E9), Color(hex: 0x2563EB)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .overlay(
+                                VToolChamferShape(slant: 4.5 * scale)
+                                    .stroke(Color(hex: 0x7DD3FC).opacity(0.6), lineWidth: 0.8)
+                            )
+                            .overlay(
+                                LinearGradient(
+                                    colors: [.clear, .white.opacity(0.55), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: 14 * scale, height: 24 * scale)
+                                .rotationEffect(.degrees(18))
+                                .offset(x: sheenSweep ? 38 * scale : -38 * scale)
+                                .clipShape(VToolChamferShape(slant: 4.5 * scale))
+                            )
+
+                        Text("PRO")
+                            .font(.system(size: 10.5 * scale, weight: .black, design: .rounded))
+                            .italic()
+                            .tracking(0.7)
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 46 * scale, height: 18 * scale)
+                    .shadow(color: Color(hex: 0x020617).opacity(0.40), radius: 2, y: 1)
+                }
+
+                // Flowing Cyan -> Orange Kinetic Energy Bar + Gliding Glowing Orb
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: barPhase
+                                    ? [Color(hex: 0xF97316), Color(hex: 0x38BDF8), Color(hex: 0x22D3EE)]
+                                    : [Color(hex: 0x22D3EE), Color(hex: 0x38BDF8), Color(hex: 0xF97316)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: barWidth, height: 2.6 * scale)
+
+                    Circle()
+                        .fill(orbRight ? Color(hex: 0xFDBA74) : Color(hex: 0x67E8F9))
+                        .frame(width: 4.6 * scale, height: 4.6 * scale)
+                        .shadow(color: (orbRight ? Color(hex: 0xF97316) : Color(hex: 0x22D3EE)).opacity(0.9), radius: 3)
+                        .offset(x: orbRight ? (barWidth - 4.6 * scale) : 0)
+                }
+                .frame(width: barWidth, height: 5 * scale, alignment: .leading)
+
+                if showSlogan {
+                    Text("PRO SOFTWARE SUITE")
+                        .font(.system(size: 7.4 * scale, weight: .bold, design: .rounded))
+                        .tracking(2.0 * scale)
+                        .foregroundStyle(Color.white.opacity(0.72))
+                        .lineLimit(1)
+                }
+            }
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
+                breathing = true
+            }
+            withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: false)) {
+                sheenSweep = true
+            }
+            withAnimation(.easeInOut(duration: 3.8).repeatForever(autoreverses: true)) {
+                orbRight = true
+                barPhase = true
+            }
+        }
+    }
+}

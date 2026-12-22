@@ -3,6 +3,7 @@ import UIKit
 import UserNotifications
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var loop = LoopbackMonitor()
     @StateObject private var pairing = PairingStore()
 
@@ -305,7 +306,21 @@ struct ContentView: View {
             }
         }
         .task {
+            VToolRegistrationCache.clearAuthorization()
             await performLaunchRegistrationCheckIfNeeded()
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active, VToolServeConfig.enforceRegistration, didLaunchRegistrationCheck {
+                Task {
+                    let ok = await ensureVToolRegistration(forceServerRecheck: true)
+                    if !ok {
+                        await MainActor.run {
+                            registrationSheetAuthorized = false
+                            registrationGatePassed = false
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1336,32 +1351,25 @@ struct ContentView: View {
     }
 
     private var modernHeaderCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                vtoolAnimatedLogo(size: 48, cornerRadius: 12)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
+                    VToolAnimatedBrandLogo(scale: 0.90, showSlogan: true)
 
-                VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(BuildInfo.displayName)
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                        Text("V4.0")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.white.opacity(0.22)))
+                        Text("iOS \(UIDevice.current.systemVersion)")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Color.white.opacity(0.90))
+                        Text("·")
+                            .foregroundStyle(Color.white.opacity(0.55))
+                        Text(DeviceInfo.modelName)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.78))
+                            .lineLimit(1)
                     }
-                    Text("Supports iOS \(UIDevice.current.systemVersion)")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.85))
-                    Text(DeviceInfo.modelName)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.72))
-                        .lineLimit(1)
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 VStack(alignment: .trailing, spacing: 6) {
                     Button {
