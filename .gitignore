@@ -1,0 +1,10 @@
+.DS_Store
+build/
+build-sim/
+build-ci/
+dist/
+dist-ci/
+scripts/.ipa-leak-markers.txt
+minimuxer-master/target/
+Minimuxer/libminimuxer.a
+Minimuxer/*.o

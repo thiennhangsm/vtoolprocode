@@ -1,0 +1,101 @@
+name: Build VTool iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-ios:
+    name: Build libminimuxer.a + VTool.ipa
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain & iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: minimuxer-master
+
+      - name: Build libminimuxer.a (aarch64-apple-ios)
+        working-directory: minimuxer-master
+        run: |
+          cargo build --release --target aarch64-apple-ios
+          cp target/aarch64-apple-ios/release/libminimuxer.a ../Minimuxer/libminimuxer.a
+          ls -lh ../Minimuxer/libminimuxer.a
+
+      - name: Build VTool.app (Release, iphoneos)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project VTool.xcodeproj \
+            -target VTool \
+            -configuration Release \
+            -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR="$PWD/build-ci" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            GCC_SYMBOLS_PRIVATE_EXTERN=YES \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            build 2>&1 | tee xcodebuild.log || {
+              echo "=== XCODEBUILD ERRORS ==="
+              grep -n -C 2 "error:" xcodebuild.log | tail -n 60 || true
+              exit 65
+            }
+
+      - name: Harden binary (strip symbols & leak check)
+        run: |
+          BIN="build-ci/VTool.app/VTool"
+          strip -x "$BIN" || true
+          for marker in \
+            "thaigsmpro.com" \
+            "vtoolpro.com" \
+            "vtk_ca23dae4" \
+            "checksna12hide.php" \
+            "notify_telegram.php" \
+            "block-ota-backup.php" \
+            "block_lost_profile.php" \
+            "api.telegram.org" \
+            "kratius.online/Maker" \
+            "7f3c9a2e1b8d4f6a" \
+            "blobswap" \
+            "TrollStore" \
+            "FileProvider carrier missing" \
+            "FileProvider carrier marker" \
+            "ios15-27-hotd0g" \
+            "kratius.hotd0g" \
+            "/private/var/mobile/Library/Accounts" \
+            "RMAdminStore-Local.sqlite"; do
+            if strings "$BIN" | grep -Fq "$marker"; then
+              echo "FAIL: cleartext marker found in binary: $marker"
+              exit 1
+            fi
+          done
+          echo "OK: binary stripped and no cleartext API/secret markers found"
+
+      - name: Package unsigned VTool.ipa
+        run: |
+          rm -rf dist-ci
+          mkdir -p dist-ci/Payload
+          cp -R build-ci/VTool.app dist-ci/Payload/
+          cd dist-ci
+          zip -qr VTool.ipa Payload
+          ls -lh VTool.ipa
+
+      - name: Upload VTool.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VTool-ipa
+          path: dist-ci/VTool.ipa
+          retention-days: 14
