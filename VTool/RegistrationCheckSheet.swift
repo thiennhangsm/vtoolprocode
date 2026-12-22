@@ -70,13 +70,7 @@ struct RegistrationCheckSheet: View {
         if !networkErrorText.isEmpty {
             return "Could not reach license server (\(networkErrorText)). Check network and tap Check Registration."
         }
-        if !deniedDetailText.isEmpty,
-           deniedDetailText.lowercased() != "unregistered",
-           deniedDetailText.lowercased() != "not_registered",
-           deniedDetailText.lowercased() != "not registered" {
-            return "This device is not registered yet (\(deniedDetailText.prefix(80))). Copy your \(idLabel) and register to continue."
-        }
-        return "This device is not registered yet. Copy your \(idLabel) and register to continue."
+        return "This device is not authorized !"
     }
 
     private var statusColor: Color {
