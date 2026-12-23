@@ -58,7 +58,7 @@ enum NeoSpring {
         window.bringSubviewToFront(webView)
         webView.loadHTMLString(payload, baseURL: nil)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { release() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { release() }
         return true
     }
 

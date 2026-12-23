@@ -68,6 +68,7 @@ struct ContentView: View {
     @State private var selectedFunctions: Set<VToolMenuOption> = [.hideICloud]
     @State private var showScreenTimeConfirmAlert = false
     @State private var showManualRebootAlert = false
+    @State private var pendingRebootOnDismiss = false
     @State private var manualRebootAlertTitle = ""
     @State private var manualRebootAlertMessage = ""
     @State private var lastCompletedMenuNames: [String] = []
@@ -540,7 +541,12 @@ struct ContentView: View {
             UserGuideSheetView()
                 .preferredColorScheme(.light)
         }
-        .sheet(isPresented: $showActivityPopup) {
+        .sheet(isPresented: $showActivityPopup, onDismiss: {
+            if pendingRebootOnDismiss {
+                pendingRebootOnDismiss = false
+                Task { await performManualRebootNow() }
+            }
+        }) {
             ActivityLogPopupView(
                 entries: activityEntries,
                 progress: activityPopupProgress,
@@ -561,10 +567,13 @@ struct ContentView: View {
                     activityEntries.append(ActivityLogEntry(message: trimmed, timestamp: Date()))
                 }
             }
-            .alert(manualRebootAlertTitle, isPresented: $showManualRebootAlert) {
+            .alert(manualRebootAlertTitle, isPresented: Binding(
+                get: { showManualRebootAlert && showActivityPopup },
+                set: { showManualRebootAlert = $0 }
+            )) {
                 Button("Reboot Now") {
+                    pendingRebootOnDismiss = true
                     showActivityPopup = false
-                    Task { await performManualRebootNow() }
                 }
                 Button("OK", role: .cancel) {}
             } message: {
@@ -609,7 +618,10 @@ struct ContentView: View {
                 "Diagnostic was saved and copied to the clipboard. Also open Files → On My iPhone → \(BuildInfo.displayName) → VToolLastRun.txt.\n\nLast step: \(FlowTrace.lastStep)"
             )
         }
-        .alert(manualRebootAlertTitle, isPresented: $showManualRebootAlert) {
+        .alert(manualRebootAlertTitle, isPresented: Binding(
+            get: { showManualRebootAlert && !showActivityPopup },
+            set: { showManualRebootAlert = $0 }
+        )) {
             Button("Reboot Now") {
                 Task { await performManualRebootNow() }
             }
