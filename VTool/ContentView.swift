@@ -1285,8 +1285,8 @@ struct ContentView: View {
         appendLog(ConsumerHideLog.HideICloud.rebootInProgress)
         hideFlowProgress = 1
         hideFlowProgressCaption = "Rebooting"
-        // Allow UIAlertController dismissal animation to complete so NeoSpring attaches cleanly to keyWindow.
-        try? await Task.sleep(nanoseconds: 350_000_000)
+        // Allow both UIAlertController and .sheet dismissal animations to complete so NeoSpring attaches cleanly to main keyWindow.
+        try? await Task.sleep(nanoseconds: 850_000_000)
         if !DeviceReboot.triggerWithFallback() {
             statusMessage = ConsumerHideLog.HideICloud.rebootFailed
             appendLog(ConsumerHideLog.HideICloud.rebootFailed)
