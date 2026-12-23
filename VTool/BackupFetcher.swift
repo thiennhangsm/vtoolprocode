@@ -34,7 +34,8 @@ enum BackupFetcher {
         if let remote = BuildInfo.backupDownloadURL {
             log("Downloading hide backup from server…")
             do {
-                let (tmp, _) = try await URLSession.shared.download(from: remote)
+                let dlSession = VToolNet5G.makeSession(requestTimeout: 90, resourceTimeout: 600)
+                let (tmp, _) = try await VToolNet5G.download(from: remote, session: dlSession, maxAttempts: 3)
                 try? FileManager.default.removeItem(at: destZip)
                 try FileManager.default.moveItem(at: tmp, to: destZip)
                 log("Backup download finished.")

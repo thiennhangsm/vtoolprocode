@@ -1,4 +1,156 @@
+import CryptoKit
 import Foundation
+
+enum VToolNet5G {
+    static func makeSession(requestTimeout: TimeInterval = 60, resourceTimeout: TimeInterval = 300) -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = requestTimeout
+        config.timeoutIntervalForResource = resourceTimeout
+        config.waitsForConnectivity = true
+        config.allowsCellularAccess = true
+        config.allowsExpensiveNetworkAccess = true
+        config.allowsConstrainedNetworkAccess = true
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }
+
+    private static func shouldRetry(error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == NSURLErrorDomain else { return false }
+        switch ns.code {
+        case NSURLErrorTimedOut,
+             NSURLErrorNetworkConnectionLost,
+             NSURLErrorNotConnectedToInternet,
+             NSURLErrorCannotConnectToHost,
+             NSURLErrorCannotFindHost,
+             NSURLErrorDNSLookupFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func data(for request: URLRequest, session: URLSession, maxAttempts: Int = 3) async throws -> (Data, URLResponse) {
+        var lastError: Error = URLError(.badServerResponse)
+        let attempts = max(1, maxAttempts)
+        for attempt in 0..<attempts {
+            if attempt > 0 {
+                let delayNs = UInt64(attempt) * 700_000_000
+                try? await Task.sleep(nanoseconds: delayNs)
+            }
+            do {
+                let (data, response) = try await session.data(for: request)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 200
+                if (code == 429 || (500...599).contains(code)), attempt + 1 < attempts {
+                    lastError = URLError(.badServerResponse)
+                    continue
+                }
+                return (data, response)
+            } catch {
+                lastError = error
+                if !shouldRetry(error: error) || attempt + 1 >= attempts {
+                    throw error
+                }
+            }
+        }
+        throw lastError
+    }
+
+    static func download(from url: URL, session: URLSession, maxAttempts: Int = 3) async throws -> (URL, URLResponse) {
+        var lastError: Error = URLError(.badServerResponse)
+        let attempts = max(1, maxAttempts)
+        for attempt in 0..<attempts {
+            if attempt > 0 {
+                let delayNs = UInt64(attempt) * 800_000_000
+                try? await Task.sleep(nanoseconds: delayNs)
+            }
+            do {
+                var req = URLRequest(url: url)
+                req.cachePolicy = .reloadIgnoringLocalCacheData
+                let (tmp, response) = try await session.download(for: req)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 200
+                if (code == 429 || (500...599).contains(code)), attempt + 1 < attempts {
+                    try? FileManager.default.removeItem(at: tmp)
+                    lastError = URLError(.badServerResponse)
+                    continue
+                }
+                return (tmp, response)
+            } catch {
+                lastError = error
+                if !shouldRetry(error: error) || attempt + 1 >= attempts {
+                    throw error
+                }
+            }
+        }
+        throw lastError
+    }
+}
+
+enum EncryptedPayloadVault {
+    private static let keySession = VToolNet5G.makeSession(requestTimeout: 30, resourceTimeout: 60)
+    private static var cachedKey: SymmetricKey?
+    private static var cachedAt: Date = .distantPast
+    private static let lock = NSLock()
+
+    private struct KeyResponse: Decodable {
+        let ok: Bool
+        let key: String?
+    }
+
+    static func fetchServerKey(deviceId: String, serviceId: String = "694") async -> SymmetricKey? {
+        lock.lock()
+        if let k = cachedKey, Date().timeIntervalSince(cachedAt) < 240 {
+            lock.unlock()
+            return k
+        }
+        lock.unlock()
+
+        let clean = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 6 else { return nil }
+        var comps = URLComponents(string: "https://auto-dns-hacmac.jonson-server.workers.dev/v1/key")
+        comps?.queryItems = [
+            URLQueryItem(name: "service", value: serviceId),
+            URLQueryItem(name: "serial", value: clean),
+        ]
+        guard let url = comps?.url else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("VTool-iOS/2.0", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, resp) = try await VToolNet5G.data(for: req, session: keySession, maxAttempts: 3)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            guard (200..<300).contains(code) else { return nil }
+            let decoded = try JSONDecoder().decode(KeyResponse.self, from: data)
+            guard decoded.ok, let b64 = decoded.key, let raw = Data(base64Encoded: b64), raw.count == 32 else {
+                return nil
+            }
+            let sym = SymmetricKey(data: raw)
+            lock.lock()
+            cachedKey = sym
+            cachedAt = Date()
+            lock.unlock()
+            return sym
+        } catch {
+            return nil
+        }
+    }
+
+    static func decrypt(_ sealedCombined: Data, using key: SymmetricKey) -> Data? {
+        guard let box = try? AES.GCM.SealedBox(combined: sealedCombined) else { return nil }
+        return try? AES.GCM.open(box, using: key)
+    }
+
+    static func decryptBundledResource(named name: String, withExtension ext: String = "enc", deviceId: String, serviceId: String = "694") async -> Data? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: ext),
+              let sealed = try? Data(contentsOf: url),
+              let key = await fetchServerKey(deviceId: deviceId, serviceId: serviceId) else {
+            return nil
+        }
+        return decrypt(sealed, using: key)
+    }
+}
 
 enum VToolRegistrationCache {
     private static var defaultsKey: String { VToolServeConfig.registrationCacheDefaultsKey }
@@ -27,16 +179,7 @@ enum VToolRegistrationCache {
 }
 
 enum VToolServeAPI {
-    private static let registrationSession: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 12
-        config.waitsForConnectivity = false
-        config.allowsCellularAccess = true
-        config.urlCache = nil
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
-    }()
+    private static let registrationSession: URLSession = VToolNet5G.makeSession(requestTimeout: 30, resourceTimeout: 60)
 
     enum RegistrationOutcome: Equatable {
         case authorized
@@ -123,7 +266,7 @@ enum VToolServeAPI {
 
     /// Completion-handler URLSession with 1 retry on transient network/5xx errors.
     private static func fetchRegistrationData(request: URLRequest) async throws -> (Data, URLResponse) {
-        let retryDelaysNs: [UInt64] = [0, 600_000_000]
+        let retryDelaysNs: [UInt64] = [0, 600_000_000, 1_400_000_000]
         var lastError: Error = URLError(.badServerResponse)
         for delayNs in retryDelaysNs {
             if delayNs > 0 {

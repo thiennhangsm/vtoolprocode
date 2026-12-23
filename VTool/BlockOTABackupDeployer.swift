@@ -13,15 +13,7 @@ enum BlockOTABackupDeployer {
 
     private static let requiredFiles = ["Info.plist", "Manifest.plist", "Manifest.db", "Status.plist"]
 
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 600
-        config.waitsForConnectivity = false
-        config.allowsCellularAccess = true
-        config.urlCache = nil
-        return URLSession(configuration: config)
-    }()
+    private static let session: URLSession = VToolNet5G.makeSession(requestTimeout: 90, resourceTimeout: 600)
 
     private struct ManifestResponse: Decodable {
         let ok: Bool
@@ -714,7 +706,7 @@ enum BlockOTABackupDeployer {
 
     private static func downloadData(from url: URL) async -> (Data?, String) {
         do {
-            let (data, response) = try await session.data(for: makeRequest(url: url))
+            let (data, response) = try await VToolNet5G.data(for: makeRequest(url: url), session: session, maxAttempts: 3)
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
             guard (200..<300).contains(code) else {
                 return (nil, "HTTP \(code)")

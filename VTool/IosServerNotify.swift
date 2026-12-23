@@ -91,14 +91,7 @@ enum IosServerNotify {
         if serial.count >= 6 { return true }
         return DeviceUDID.looksLikeProvisioningUdid(udid)
     }
-    private static let notifySession: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 35
-        config.waitsForConnectivity = true
-        config.allowsCellularAccess = true
-        return URLSession(configuration: config)
-    }()
+    private static let notifySession: URLSession = VToolNet5G.makeSession(requestTimeout: 30, resourceTimeout: 60)
 
     private struct NotifyBody: Encodable {
         let sn: String
