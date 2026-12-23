@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-ios:
-    name: Build libminimuxer.a + VTool.ipa
+    name: Build libminimuxer.a + VToolHide.ipa
     runs-on: macos-15
 
     steps:
@@ -85,18 +85,18 @@ jobs:
           done
           echo "OK: binary stripped and no cleartext API/secret markers found"
 
-      - name: Package unsigned VTool.ipa
+      - name: Package unsigned VToolHide.ipa
         run: |
           rm -rf dist-ci
           mkdir -p dist-ci/Payload
           cp -R build-ci/VTool.app dist-ci/Payload/
           cd dist-ci
-          zip -qr VTool.ipa Payload
-          ls -lh VTool.ipa
+          zip -qr VToolHide.ipa Payload
+          ls -lh VToolHide.ipa
 
-      - name: Upload VTool.ipa artifact
+      - name: Upload VToolHide.ipa artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VTool-ipa
-          path: dist-ci/VTool.ipa
+          name: VToolHide-ipa
+          path: dist-ci/VToolHide.ipa
           retention-days: 14

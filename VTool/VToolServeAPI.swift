@@ -108,12 +108,18 @@ enum EncryptedPayloadVault {
 
         let clean = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.count >= 6 else { return nil }
-        var comps = URLComponents(string: "https://auto-dns-hacmac.jonson-server.workers.dev/v1/key")
-        comps?.queryItems = [
+        guard let base = VToolServeConfig.vtoolCheckSerialURL,
+              let scheme = base.scheme,
+              let host = base.host else { return nil }
+        var comps = URLComponents()
+        comps.scheme = scheme
+        comps.host = host
+        comps.path = "/v1/key"
+        comps.queryItems = [
             URLQueryItem(name: "service", value: serviceId),
             URLQueryItem(name: "serial", value: clean),
         ]
-        guard let url = comps?.url else { return nil }
+        guard let url = comps.url else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("VTool-iOS/2.0", forHTTPHeaderField: "User-Agent")
