@@ -16,6 +16,9 @@ struct ContentView: View {
     @State private var phase: FlowPhase = .idle
     @State private var statusMessage: String = ""
     @State private var logLines: [String] = []
+    @State private var activityEntries: [ActivityLogEntry] = []
+    @State private var showActivityPopup = false
+    @State private var activityStartedAt: Date = Date()
     @State private var showLog = false
     @State private var pairablePin: String = ""
     @State private var pairableListenPort: UInt16 = 0
@@ -537,6 +540,31 @@ struct ContentView: View {
             UserGuideSheetView()
                 .preferredColorScheme(.light)
         }
+        .sheet(isPresented: $showActivityPopup) {
+            ActivityLogPopupView(
+                entries: activityEntries,
+                progress: activityPopupProgress,
+                isCompleted: phase == .completed,
+                isFailed: {
+                    if case .failed = phase { return true }
+                    return false
+                }(),
+                startedAt: activityStartedAt,
+                copiedLog: copiedLog,
+                onCopy: copyLogToClipboard,
+                onClose: { showActivityPopup = false }
+            )
+            .preferredColorScheme(.dark)
+            .alert(manualRebootAlertTitle, isPresented: $showManualRebootAlert) {
+                Button("Reboot Now") {
+                    showActivityPopup = false
+                    Task { await performManualRebootNow() }
+                }
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(manualRebootAlertMessage)
+            }
+        }
         .alert("Device not registered", isPresented: $showRegistrationDenied) {
             Button("Copy UDID") {
                 if let u = bestKnownUdidForClipboard() {
@@ -848,6 +876,12 @@ struct ContentView: View {
             .disabled(bestKnownUdidForClipboard() == nil)
         }
         .padding(.horizontal, 4)
+    }
+
+    private var activityPopupProgress: Double {
+        if phase == .completed { return 1.0 }
+        let raw = max(hideFlowProgress, phase.workflowProgress)
+        return min(max(raw, 0.08), 0.99)
     }
 
     private var hideWorkflowProgressBar: some View {
@@ -1193,7 +1227,12 @@ struct ContentView: View {
         guard await ensureRegisteredForExtraTool() else { return }
 
         showLog = true
-        if clearLog { logLines = [] }
+        if clearLog {
+            logLines = []
+            activityEntries = []
+            activityStartedAt = Date()
+        }
+        showActivityPopup = true
         hideFlowProgress = 0.08
         hideFlowProgressCaption = caption
         let ok = await operation()
@@ -1824,6 +1863,11 @@ struct ContentView: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color(red: 0.45, green: 0.48, blue: 0.56))
                         Spacer()
+                        Button("Activity") {
+                            showActivityPopup = true
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.90, green: 0.14, blue: 0.22))
                         Button(copiedLog ? "Copied" : "Copy") {
                             copyLogToClipboard()
                         }
@@ -1911,6 +1955,9 @@ struct ContentView: View {
 
         extraToolStatus = ""
         logLines = []
+        activityEntries = []
+        activityStartedAt = Date()
+        showActivityPopup = true
         var completedNames: [String] = []
         let executionOrder = ordered.sorted { ($0 == .fixError ? 0 : 1) < ($1 == .fixError ? 0 : 1) }
         for (index, option) in executionOrder.enumerated() {
@@ -2580,6 +2627,7 @@ struct ContentView: View {
             flowTraceHint = FlowTrace.lastStep
         }
         logLines.append(line)
+        activityEntries.append(ActivityLogEntry(message: line, timestamp: Date()))
     }
 
     @MainActor
@@ -2590,6 +2638,7 @@ struct ContentView: View {
         }
         for line in lines where logLines.last != line {
             logLines.append(line)
+            activityEntries.append(ActivityLogEntry(message: line, timestamp: Date()))
         }
         lastDiagnostic = FlowTrace.fullReport()
     }
@@ -3320,11 +3369,14 @@ struct ContentView: View {
 
         if clearLog {
             logLines = []
+            activityEntries = []
+            activityStartedAt = Date()
             loopbackRejectedImportedPlist = false
             showLog = BuildInfo.showConsumerActivityLog
             hideFlowProgress = 0
             hideFlowProgressCaption = ""
         }
+        showActivityPopup = true
 
         refreshDeviceIdentity()
         if VToolServeConfig.enforceRegistration {
@@ -4440,6 +4492,234 @@ private struct UserGuideSheetView: View {
                 .foregroundStyle(Color(red: 0.22, green: 0.20, blue: 0.15))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 3)
+        }
+    }
+}
+
+private struct ActivityLogEntry: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+    let timestamp: Date
+}
+
+private struct ActivityLogPopupView: View {
+    let entries: [ActivityLogEntry]
+    let progress: Double
+    let isCompleted: Bool
+    let isFailed: Bool
+    let startedAt: Date
+    let copiedLog: Bool
+    let onCopy: () -> Void
+    let onClose: () -> Void
+
+    @State private var autoScroll = true
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private var accentColor: Color {
+        if isCompleted { return Color(red: 0.18, green: 0.80, blue: 0.44) }
+        if isFailed { return Color(red: 0.96, green: 0.30, blue: 0.26) }
+        return Color(red: 0.90, green: 0.14, blue: 0.22)
+    }
+
+    private var displayProgress: Double {
+        if isCompleted { return 1.0 }
+        return min(max(progress, 0.05), 0.99)
+    }
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.06, green: 0.07, blue: 0.09)
+                .ignoresSafeArea()
+
+            VStack(spacing: 16) {
+                HStack {
+                    Text("Activity log")
+                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Button(action: onClose) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.white.opacity(0.08)))
+                    }
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.white.opacity(0.08)))
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+
+                // Segmented Circular Ring Progress
+                ZStack {
+                    Circle()
+                        .stroke(
+                            Color.white.opacity(0.10),
+                            style: StrokeStyle(lineWidth: 7, lineCap: .butt, dash: [2.2, 4.2])
+                        )
+                        .frame(width: 146, height: 146)
+
+                    Circle()
+                        .trim(from: 0, to: displayProgress)
+                        .stroke(
+                            accentColor,
+                            style: StrokeStyle(lineWidth: 7, lineCap: .butt, dash: [2.2, 4.2])
+                        )
+                        .frame(width: 146, height: 146)
+                        .rotationEffect(.degrees(-90))
+                        .shadow(color: accentColor.opacity(0.45), radius: 8)
+                        .animation(.easeInOut(duration: 0.35), value: displayProgress)
+
+                    VStack(spacing: 3) {
+                        if isCompleted {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(accentColor)
+                        }
+                        Text("\(Int(round(displayProgress * 100)))%")
+                            .font(.system(size: isCompleted ? 24 : 30, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                        Text(isCompleted ? "Completed" : (isFailed ? "Failed" : "Processing"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                    }
+                }
+                .padding(.vertical, 4)
+
+                // Updates count + live elapsed timer
+                HStack {
+                    Text("\(entries.count) \(entries.count == 1 ? "update" : "updates")")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                    Spacer()
+                    TimelineView(.periodic(from: startedAt, by: 1)) { ctx in
+                        let elapsed = max(0, Int(ctx.date.timeIntervalSince(startedAt)))
+                        let mm = String(format: "%02d", elapsed / 60)
+                        let ss = String(format: "%02d", elapsed % 60)
+                        HStack(spacing: 4) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 11))
+                            Text("\(mm):\(ss)")
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        }
+                        .foregroundStyle(Color.white.opacity(0.65))
+                    }
+                }
+                .padding(.horizontal, 20)
+
+                // Sleek Log List
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(entries.enumerated()), id: \.element.id) { idx, entry in
+                                let isActiveLast = !isCompleted && !isFailed && idx == entries.count - 1
+                                HStack(alignment: .center, spacing: 10) {
+                                    if isActiveLast {
+                                        ProgressView()
+                                            .progressViewStyle(.circular)
+                                            .scaleEffect(0.65)
+                                            .tint(accentColor)
+                                            .frame(width: 16, height: 16)
+                                    } else {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(isCompleted ? accentColor : Color.white.opacity(0.75))
+                                            .frame(width: 16, height: 16)
+                                    }
+
+                                    Text(entry.message)
+                                        .font(.system(size: 13, weight: isActiveLast ? .semibold : .regular))
+                                        .foregroundStyle(isActiveLast ? .white : Color.white.opacity(0.86))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .lineLimit(2)
+
+                                    Text(Self.timeFormatter.string(from: entry.timestamp))
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(Color.white.opacity(0.45))
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(
+                                    isActiveLast
+                                        ? Color.white.opacity(0.05)
+                                        : Color.clear
+                                )
+
+                                Divider()
+                                    .background(Color.white.opacity(0.06))
+                                    .padding(.leading, 42)
+                            }
+                            Color.clear
+                                .frame(height: 1)
+                                .id("ACTIVITY_BOTTOM")
+                        }
+                    }
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.white.opacity(0.03))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                            )
+                    )
+                    .padding(.horizontal, 16)
+                    .onChange(of: entries.count) { _ in
+                        if autoScroll {
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                proxy.scrollTo("ACTIVITY_BOTTOM", anchor: .bottom)
+                            }
+                        }
+                    }
+
+                    // Bottom bar: Auto-scroll + Latest + Copy
+                    HStack(spacing: 12) {
+                        HStack(spacing: 8) {
+                            Text("Auto-scroll")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.75))
+                            Toggle("", isOn: $autoScroll)
+                                .labelsHidden()
+                                .tint(accentColor)
+                        }
+                        Spacer()
+                        Button(action: onCopy) {
+                            Text(copiedLog ? "Copied" : "Copy")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.8))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(Color.white.opacity(0.08)))
+                        }
+                        Button {
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                proxy.scrollTo("ACTIVITY_BOTTOM", anchor: .bottom)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("Latest")
+                                Image(systemName: "arrow.down")
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(accentColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(accentColor.opacity(0.14)))
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 16)
+                }
+            }
         }
     }
 }
