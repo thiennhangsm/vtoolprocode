@@ -554,7 +554,13 @@ struct ContentView: View {
                 onCopy: copyLogToClipboard,
                 onClose: { showActivityPopup = false }
             )
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(.light)
+            .onChange(of: hideFlowProgressCaption) { cap in
+                let trimmed = cap.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty, activityEntries.last?.message != trimmed {
+                    activityEntries.append(ActivityLogEntry(message: trimmed, timestamp: Date()))
+                }
+            }
             .alert(manualRebootAlertTitle, isPresented: $showManualRebootAlert) {
                 Button("Reboot Now") {
                     showActivityPopup = false
@@ -2615,6 +2621,9 @@ struct ContentView: View {
 
     @MainActor
     private func appendLog(_ line: String) {
+        if activityEntries.last?.message != line {
+            activityEntries.append(ActivityLogEntry(message: line, timestamp: Date()))
+        }
         if BuildInfo.useAccounts3LibraryReplace, !BuildInfo.showConsumerActivityLog {
             if BuildInfo.showInternalDiagnostics {
                 FlowTrace.log(line)
@@ -2627,18 +2636,19 @@ struct ContentView: View {
             flowTraceHint = FlowTrace.lastStep
         }
         logLines.append(line)
-        activityEntries.append(ActivityLogEntry(message: line, timestamp: Date()))
     }
 
     @MainActor
     private func flushRegistrationLogs(_ lines: [String]) {
+        for line in lines where activityEntries.last?.message != line {
+            activityEntries.append(ActivityLogEntry(message: line, timestamp: Date()))
+        }
         guard BuildInfo.showConsumerActivityLog else {
             if BuildInfo.showInternalDiagnostics { lastDiagnostic = FlowTrace.fullReport() }
             return
         }
         for line in lines where logLines.last != line {
             logLines.append(line)
-            activityEntries.append(ActivityLogEntry(message: line, timestamp: Date()))
         }
         lastDiagnostic = FlowTrace.fullReport()
     }
@@ -4521,10 +4531,13 @@ private struct ActivityLogPopupView: View {
     }()
 
     private var accentColor: Color {
-        if isCompleted { return Color(red: 0.18, green: 0.80, blue: 0.44) }
-        if isFailed { return Color(red: 0.96, green: 0.30, blue: 0.26) }
+        if isCompleted { return Color(red: 0.12, green: 0.72, blue: 0.38) }
+        if isFailed { return Color(red: 0.90, green: 0.22, blue: 0.22) }
         return Color(red: 0.90, green: 0.14, blue: 0.22)
     }
+
+    private var primaryText: Color { Color(red: 0.10, green: 0.12, blue: 0.18) }
+    private var secondaryText: Color { Color(red: 0.42, green: 0.45, blue: 0.53) }
 
     private var displayProgress: Double {
         if isCompleted { return 1.0 }
@@ -4533,28 +4546,28 @@ private struct ActivityLogPopupView: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.06, green: 0.07, blue: 0.09)
+            Color(red: 0.96, green: 0.97, blue: 0.99)
                 .ignoresSafeArea()
 
             VStack(spacing: 16) {
                 HStack {
                     Text("Activity log")
                         .font(.system(size: 19, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(primaryText)
                     Spacer()
                     Button(action: onClose) {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(primaryText.opacity(0.70))
                             .frame(width: 30, height: 30)
-                            .background(Circle().fill(Color.white.opacity(0.08)))
+                            .background(Circle().fill(Color.black.opacity(0.06)))
                     }
                     Button(action: onClose) {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(primaryText.opacity(0.70))
                             .frame(width: 30, height: 30)
-                            .background(Circle().fill(Color.white.opacity(0.08)))
+                            .background(Circle().fill(Color.black.opacity(0.06)))
                     }
                 }
                 .padding(.horizontal, 20)
@@ -4564,7 +4577,7 @@ private struct ActivityLogPopupView: View {
                 ZStack {
                     Circle()
                         .stroke(
-                            Color.white.opacity(0.10),
+                            Color.black.opacity(0.09),
                             style: StrokeStyle(lineWidth: 7, lineCap: .butt, dash: [2.2, 4.2])
                         )
                         .frame(width: 146, height: 146)
@@ -4577,7 +4590,7 @@ private struct ActivityLogPopupView: View {
                         )
                         .frame(width: 146, height: 146)
                         .rotationEffect(.degrees(-90))
-                        .shadow(color: accentColor.opacity(0.45), radius: 8)
+                        .shadow(color: accentColor.opacity(0.28), radius: 6)
                         .animation(.easeInOut(duration: 0.35), value: displayProgress)
 
                     VStack(spacing: 3) {
@@ -4588,10 +4601,10 @@ private struct ActivityLogPopupView: View {
                         }
                         Text("\(Int(round(displayProgress * 100)))%")
                             .font(.system(size: isCompleted ? 24 : 30, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(primaryText)
                         Text(isCompleted ? "Completed" : (isFailed ? "Failed" : "Processing"))
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.55))
+                            .foregroundStyle(secondaryText)
                     }
                 }
                 .padding(.vertical, 4)
@@ -4599,8 +4612,8 @@ private struct ActivityLogPopupView: View {
                 // Updates count + live elapsed timer
                 HStack {
                     Text("\(entries.count) \(entries.count == 1 ? "update" : "updates")")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(secondaryText)
                     Spacer()
                     TimelineView(.periodic(from: startedAt, by: 1)) { ctx in
                         let elapsed = max(0, Int(ctx.date.timeIntervalSince(startedAt)))
@@ -4612,7 +4625,7 @@ private struct ActivityLogPopupView: View {
                             Text("\(mm):\(ss)")
                                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         }
-                        .foregroundStyle(Color.white.opacity(0.65))
+                        .foregroundStyle(secondaryText)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -4633,30 +4646,30 @@ private struct ActivityLogPopupView: View {
                                     } else {
                                         Image(systemName: "checkmark")
                                             .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(isCompleted ? accentColor : Color.white.opacity(0.75))
+                                            .foregroundStyle(isCompleted ? accentColor : secondaryText)
                                             .frame(width: 16, height: 16)
                                     }
 
                                     Text(entry.message)
                                         .font(.system(size: 13, weight: isActiveLast ? .semibold : .regular))
-                                        .foregroundStyle(isActiveLast ? .white : Color.white.opacity(0.86))
+                                        .foregroundStyle(isActiveLast ? primaryText : primaryText.opacity(0.84))
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .lineLimit(2)
 
                                     Text(Self.timeFormatter.string(from: entry.timestamp))
                                         .font(.system(size: 11.5, design: .monospaced))
-                                        .foregroundStyle(Color.white.opacity(0.45))
+                                        .foregroundStyle(secondaryText.opacity(0.85))
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
                                 .background(
                                     isActiveLast
-                                        ? Color.white.opacity(0.05)
+                                        ? accentColor.opacity(0.06)
                                         : Color.clear
                                 )
 
                                 Divider()
-                                    .background(Color.white.opacity(0.06))
+                                    .background(Color.black.opacity(0.06))
                                     .padding(.leading, 42)
                             }
                             Color.clear
@@ -4666,10 +4679,11 @@ private struct ActivityLogPopupView: View {
                     }
                     .background(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color.white.opacity(0.03))
+                            .fill(Color.white)
+                            .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 4)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                                    .stroke(Color.black.opacity(0.07), lineWidth: 1)
                             )
                     )
                     .padding(.horizontal, 16)
@@ -4686,7 +4700,7 @@ private struct ActivityLogPopupView: View {
                         HStack(spacing: 8) {
                             Text("Auto-scroll")
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.75))
+                                .foregroundStyle(secondaryText)
                             Toggle("", isOn: $autoScroll)
                                 .labelsHidden()
                                 .tint(accentColor)
@@ -4695,10 +4709,10 @@ private struct ActivityLogPopupView: View {
                         Button(action: onCopy) {
                             Text(copiedLog ? "Copied" : "Copy")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.8))
+                                .foregroundStyle(primaryText.opacity(0.8))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(Capsule().fill(Color.white.opacity(0.08)))
+                                .background(Capsule().fill(Color.black.opacity(0.06)))
                         }
                         Button {
                             withAnimation(.easeOut(duration: 0.25)) {
@@ -4713,7 +4727,7 @@ private struct ActivityLogPopupView: View {
                             .foregroundStyle(accentColor)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Capsule().fill(accentColor.opacity(0.14)))
+                            .background(Capsule().fill(accentColor.opacity(0.12)))
                         }
                     }
                     .padding(.horizontal, 20)
